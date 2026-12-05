@@ -25,6 +25,12 @@ public class AnimeController {
 
     private final AnimeService animeService;
 
+    // Campos do modelo Anime permitidos para ordenação. Sem whitelist, um
+    // sortBy arbitrário vindo da query string poderia gerar erro 500
+    // (campo inexistente) ou expor campos internos no ORDER BY.
+    private static final java.util.Set<String> ALLOWED_SORT_FIELDS =
+            java.util.Set.of("title", "releaseYear", "rating", "createdAt");
+
     @GetMapping
     public ResponseEntity<PageResponse<AnimeResponse>> findAll(
             @RequestParam(defaultValue = "0") int page,
@@ -32,9 +38,10 @@ public class AnimeController {
             @RequestParam(defaultValue = "title") String sortBy,
             @RequestParam(defaultValue = "asc") String direction
     ) {
+        String safeSortBy = ALLOWED_SORT_FIELDS.contains(sortBy) ? sortBy : "title";
         Sort sort = direction.equalsIgnoreCase("desc")
-                ? Sort.by(sortBy).descending()
-                : Sort.by(sortBy).ascending();
+                ? Sort.by(safeSortBy).descending()
+                : Sort.by(safeSortBy).ascending();
         return ResponseEntity.ok(animeService.findAll(PageRequest.of(page, size, sort)));
     }
 
