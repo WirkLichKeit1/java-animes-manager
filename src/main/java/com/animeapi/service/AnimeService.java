@@ -118,6 +118,24 @@ public class AnimeService {
     @CacheEvict(value = "animes", key = "#id")
     public void delete(Long id) {
         Anime anime = getAnimeOrThrow(id);
+
+        // Apaga os arquivos do storage ANTES de apagar o registro no banco,
+        // para não deixar órfãos no Cloudinary/disco (que custam armazenamento).
+        if (anime.getCoverImageUrl() != null) {
+            storageService.delete(anime.getCoverImageUrl());
+        }
+        if (anime.getBannerImageUrl() != null) {
+            storageService.delete(anime.getBannerImageUrl());
+        }
+        for (com.animeapi.model.Episode episode : anime.getEpisodes()) {
+            if (episode.getVideoFilename() != null) {
+                storageService.delete(episode.getVideoFilename());
+            }
+            if (episode.getThumbnailUrl() != null) {
+                storageService.delete(episode.getThumbnailUrl());
+            }
+        }
+
         animeRepository.delete(anime);
         log.info("Anime deleted: {}", id);
     }

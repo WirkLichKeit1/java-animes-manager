@@ -50,13 +50,10 @@ public class VideoService {
     public VideoUploadSignatureResponse generateUploadSignature(Long episodeId) {
         Episode episode = getEpisodeOrThrow(episodeId);
 
-        // Deleta vídeo anterior se existir
-        if (episode.getVideoFilename() != null) {
-            storageService.delete(episode.getVideoFilename());
-            episode.setVideoFilename(null);
-        }
-
-        // Marca como PROCESSING enquanto o upload está em andamento
+        // NÃO apaga mais o vídeo antigo aqui: se o upload novo falhar ou for
+        // abandonado, o episódio ficaria sem vídeo nenhum. O vídeo antigo
+        // só é apagado em confirmUpload(), depois que o novo upload foi
+        // validado (ver confirmUpload abaixo).
         episode.setVideoStatus(VideoStatus.PROCESSING);
         episodeRepository.save(episode);
 
@@ -69,17 +66,36 @@ public class VideoService {
 
     /**
      * Chamado pelo frontend após o upload direto ao Cloudinary ser concluído.
-     * Salva o publicId no episódio e marca como READY.
+     * Valida que o arquivo realmente existe no storage antes de confiar no
+     * publicId enviado pelo cliente, e só então substitui o vídeo antigo
+     * (se houver) e marca o episódio como READY.
      */
     @Transactional
     public void confirmUpload(Long episodeId, VideoUploadConfirmRequest request) {
         Episode episode = getEpisodeOrThrow(episodeId);
+        String newPublicId = request.getPublicId();
 
-        episode.setVideoFilename(request.getPublicId());
+        // Não confia cegamente no publicId do cliente: o arquivo precisa
+        // existir de fato no storage, senão o episódio ficaria READY
+        // apontando para um vídeo inexistente.
+        if (!storageService.exists(newPublicId)) {
+            throw new VideoProcessingException(
+                    "Uploaded video not found in storage: " + newPublicId);
+        }
+
+        // Só apaga o vídeo antigo depois que o novo foi validado — e apenas
+        // se for diferente do novo (evita apagar o próprio arquivo que
+        // acabou de ser confirmado).
+        String oldPublicId = episode.getVideoFilename();
+        if (oldPublicId != null && !oldPublicId.equals(newPublicId)) {
+            storageService.delete(oldPublicId);
+        }
+
+        episode.setVideoFilename(newPublicId);
         episode.setVideoStatus(VideoStatus.READY);
         episodeRepository.save(episode);
 
-        log.info("Video confirmed for episode {}: {}", episodeId, request.getPublicId());
+        log.info("Video confirmed for episode {}: {}", episodeId, newPublicId);
     }
 
     @Transactional
@@ -127,7 +143,10 @@ public class VideoService {
 
         StreamingResponseBody body = outputStream -> {
             try (InputStream is = storageService.load(filename)) {
-                is.skip(finalStart);
+                // InputStream.skip() não garante que todos os bytes sejam
+                // pulados numa única chamada (pode retornar menos, ou 0).
+                // Avança em loop até a posição desejada ou EOF.
+                skipFully(is, finalStart);
                 byte[] buffer = new byte[8192];
                 long remaining = finalContentLength;
                 int read;
@@ -149,18 +168,84 @@ public class VideoService {
                 .body(body);
     }
 
+    /**
+     * Interpreta o header HTTP Range no formato "bytes=<start>-<end>".
+     * Formas aceitas:
+     * <ul>
+     *   <li>"bytes=100-" — do byte 100 até o fim do arquivo;</li>
+     *   <li>"bytes=-500" — os últimos 500 bytes do arquivo (range sufixo);</li>
+     *   <li>"bytes=100-199" — intervalo fechado.</li>
+     * </ul>
+     * Qualquer formato fora disso (sem o prefixo "bytes=", sem o "-",
+     * valores não numéricos, intervalos vazios ou fora do arquivo) lança
+     * {@link VideoProcessingException} com mensagem clara.
+     */
     private long[] parseRange(String rangeHeader, long fileSize) {
-        String range = rangeHeader.replace("bytes=", "");
-        String[] parts = range.split("-");
-        long start = Long.parseLong(parts[0].trim());
-        long end = (parts.length > 1 && !parts[1].trim().isEmpty())
-                ? Long.parseLong(parts[1].trim())
-                : Math.min(start + CHUNK_SIZE - 1, fileSize - 1);
+        if (rangeHeader == null || !rangeHeader.startsWith("bytes=")) {
+            throw new VideoProcessingException("Invalid range header: " + rangeHeader);
+        }
+
+        String range = rangeHeader.substring("bytes=".length()).trim();
+        int dash = range.indexOf('-');
+        if (dash < 0) {
+            throw new VideoProcessingException("Invalid range header (missing '-'): " + rangeHeader);
+        }
+
+        String startPart = range.substring(0, dash).trim();
+        String endPart = range.substring(dash + 1).trim();
+
+        final long start;
+        final long end;
+        try {
+            if (startPart.isEmpty()) {
+                // Range sufixo: "bytes=-500" = últimos 500 bytes.
+                if (endPart.isEmpty()) {
+                    throw new VideoProcessingException("Invalid range header (empty range): " + rangeHeader);
+                }
+                long suffixLength = Long.parseLong(endPart);
+                if (suffixLength <= 0) {
+                    throw new VideoProcessingException("Invalid range header (suffix must be positive): " + rangeHeader);
+                }
+                start = Math.max(0, fileSize - suffixLength);
+                end = fileSize - 1;
+            } else {
+                start = Long.parseLong(startPart);
+                end = endPart.isEmpty()
+                        ? Math.min(start + CHUNK_SIZE - 1, fileSize - 1)
+                        : Long.parseLong(endPart);
+            }
+        } catch (NumberFormatException e) {
+            throw new VideoProcessingException("Invalid range header (not a number): " + rangeHeader, e);
+        }
 
         if (start < 0 || start >= fileSize || end >= fileSize || start > end) {
             throw new VideoProcessingException("Invalid range: " + rangeHeader);
         }
         return new long[]{start, end};
+    }
+
+    /**
+     * Avança o InputStream exatamente {@code bytesToSkip} bytes, em loop.
+     * {@link InputStream#skip(long)} pode pular menos do que o pedido (ou
+     * zero) numa única chamada; sem o loop, o streaming começaria na
+     * posição errada. Lança erro se o stream terminar antes da posição.
+     */
+    private void skipFully(InputStream is, long bytesToSkip) throws IOException {
+        long remaining = bytesToSkip;
+        while (remaining > 0) {
+            long skipped = is.skip(remaining);
+            if (skipped == 0) {
+                // Alguns streams retornam 0 sem estar em EOF: força progresso
+                // lendo (e descartando) um byte.
+                if (is.read() == -1) {
+                    throw new IOException(
+                            "Unexpected end of stream while skipping to position " + bytesToSkip);
+                }
+                remaining--;
+            } else {
+                remaining -= skipped;
+            }
+        }
     }
 
     private String resolveContentType(String filename) {

@@ -35,8 +35,10 @@ ENV JAVA_OPTS="-Xms256m -Xmx512m" \
 
 EXPOSE 8080
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:8080/actuator/health || exit 1
+# Sem HEALTHCHECK aqui de propósito: a imagem eclipse-temurin:17-jre-jammy
+# não garante curl nem wget instalados, então um HEALTHCHECK com curl
+# falharia sempre e marcaria o container como unhealthy. O health check
+# deve ser feito pela plataforma de deploy (ex.: Render) em
+# GET /actuator/health — o endpoint já está exposto (ver application.yml).
 
 ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
