@@ -1,5 +1,6 @@
 package com.animeapi.controller;
 
+import com.animeapi.config.SecurityConfig;
 import com.animeapi.dto.request.AnimeRequest;
 import com.animeapi.dto.response.AnimeResponse;
 import com.animeapi.dto.response.PageResponse;
@@ -12,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
@@ -25,6 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(value = AnimeController.class, excludeAutoConfiguration = UserDetailsServiceAutoConfiguration.class)
+@Import(SecurityConfig.class)
 class AnimeControllerTest {
 
     @Autowired private MockMvc mockMvc;
