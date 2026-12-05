@@ -67,7 +67,7 @@ class EpisodeServiceTest {
 
     @Test
     void findById_ShouldReturnEpisode_WhenExists() {
-        when(episodeRepository.findById(1L)).thenReturn(Optional.of(episode));
+        when(episodeRepository.findByIdWithAnime(1L)).thenReturn(Optional.of(episode));
 
         EpisodeResponse response = episodeService.findById(1L);
 
@@ -77,7 +77,7 @@ class EpisodeServiceTest {
 
     @Test
     void findById_ShouldThrow_WhenNotFound() {
-        when(episodeRepository.findById(99L)).thenReturn(Optional.empty());
+        when(episodeRepository.findByIdWithAnime(99L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> episodeService.findById(99L))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -125,7 +125,7 @@ class EpisodeServiceTest {
 
     @Test
     void delete_ShouldDeleteEpisode_WhenExists() {
-        when(episodeRepository.findById(1L)).thenReturn(Optional.of(episode));
+        when(episodeRepository.findByIdWithAnime(1L)).thenReturn(Optional.of(episode));
 
         episodeService.delete(1L);
 
