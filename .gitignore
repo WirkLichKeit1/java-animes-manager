@@ -28,8 +28,9 @@ replay_pid*
 target/
 
 # ─── Uploads locais ───────────────────────────────────────────────────────────
-# Arquivos enviados em ambiente local (imagens e vídeos). Em produção o
-# storage é o Cloudinary; em dev os arquivos são descartáveis.
+# Arquivos enviados em ambiente local (imagens, vídeos e legendas WebVTT).
+# O storage local é o modo padrão (custo zero); em plataformas efêmeras
+# como o Render os arquivos se perdem a cada redeploy.
 uploads/
 
 # ─── Variáveis de ambiente / segredos ─────────────────────────────────────────
