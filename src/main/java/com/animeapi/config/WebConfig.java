@@ -25,5 +25,8 @@ public class WebConfig implements WebMvcConfigurer {
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         registry.addResourceHandler("/images/**")
                 .addResourceLocations("file:" + localBasePath + "/images/");
+        // Legendas WebVTT extraídas dos vídeos, em <base-path>/subtitles/<episodeId>/.
+        registry.addResourceHandler("/subtitles/**")
+                .addResourceLocations("file:" + localBasePath + "/subtitles/");
     }
 }

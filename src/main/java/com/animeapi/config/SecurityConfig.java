@@ -1,6 +1,7 @@
 package com.animeapi.config;
 
 import com.animeapi.security.JwtAuthFilter;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,6 +42,16 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                // Despachos assíncronos (ex.: a conclusão do StreamingResponseBody
+                // de /api/videos/stream/**) são a continuação de uma requisição já
+                // autorizada no despacho inicial: o JwtAuthFilter (OncePerRequestFilter)
+                // não roda de novo e o SecurityContext não existe mais nesse despacho.
+                // Sem isso, o AuthorizationFilter nega o despacho e, como a resposta
+                // já foi enviada (206), o Spring não consegue renderizar a página de
+                // erro e polui o log com AccessDeniedException. Não enfraquece a
+                // segurança: o despacho inicial continua exigindo autenticação.
+                .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
+
                 // Rotas públicas de auth
                 .requestMatchers("/api/auth/**").permitAll()
 
@@ -58,6 +69,9 @@ public class SecurityConfig {
 
                 // Imagens públicas (capas, banners, thumbnails) — armazenamento local
                 .requestMatchers("/images/**").permitAll()
+
+                // Legendas públicas (WebVTT extraído dos vídeos) — armazenamento local
+                .requestMatchers("/subtitles/**").permitAll()
 
                 // Streaming de vídeo exige autenticação
                 .requestMatchers("/api/videos/stream/**").authenticated()

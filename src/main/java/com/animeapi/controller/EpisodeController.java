@@ -4,6 +4,7 @@ import com.animeapi.dto.request.EpisodeRequest;
 import com.animeapi.dto.request.VideoUploadConfirmRequest;
 import com.animeapi.dto.response.EpisodeResponse;
 import com.animeapi.dto.response.PageResponse;
+import com.animeapi.dto.response.SubtitleTrackResponse;
 import com.animeapi.dto.response.VideoUploadSignatureResponse;
 import com.animeapi.service.EpisodeService;
 import com.animeapi.service.VideoService;
@@ -50,6 +51,19 @@ public class EpisodeController {
             @PathVariable Long id
     ) {
         return ResponseEntity.ok(episodeService.findById(id));
+    }
+
+    /**
+     * Legendas extraídas do vídeo do episódio, em WebVTT.
+     * Público, como a leitura de episódios. Não conflita com
+     * {@code GET /{id}}: são 2 segmentos após o base, não 1.
+     */
+    @GetMapping("/{id}/subtitles")
+    public ResponseEntity<List<SubtitleTrackResponse>> getSubtitles(
+            @PathVariable Long animeId,
+            @PathVariable Long id
+    ) {
+        return ResponseEntity.ok(episodeService.getSubtitles(id));
     }
 
     @PostMapping
