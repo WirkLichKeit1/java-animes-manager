@@ -106,13 +106,25 @@ public class VideoService {
             throw new VideoProcessingException("Video is not ready for streaming");
         }
 
-        episodeRepository.incrementViews(episodeId);
-
         String filename = episode.getVideoFilename();
         long fileSize = storageService.getFileSize(filename);
         String contentType = resolveContentType(filename);
 
-        if (rangeHeader == null) {
+        // Interpreta o range ANTES de contar a view: o player pede o vídeo
+        // em vários pedaços (um request por chunk/seek) e contar cada um
+        // explodia o contador (1 play = 118 views). Conta só o início da
+        // reprodução: sem header Range (arquivo inteiro a partir do byte 0)
+        // ou range começando no byte 0 com mais de 2 bytes. O Chrome faz
+        // primeiro um probe "bytes=0-1" (2 bytes, só para identificar o
+        // conteúdo) — esse não conta. Um seek de volta para o 0 conta de
+        // novo (é um rewatch). Um range inválido lança exceção antes de
+        // contar, então também não soma view.
+        final long[] range = rangeHeader == null ? null : parseRange(rangeHeader, fileSize);
+        if (range == null || (range[0] == 0 && (range[1] - range[0] + 1) > 2)) {
+            episodeRepository.incrementViews(episodeId);
+        }
+
+        if (range == null) {
             StreamingResponseBody body = outputStream -> {
                 try (InputStream is = storageService.load(filename)) {
                     is.transferTo(outputStream);
@@ -127,7 +139,6 @@ public class VideoService {
                     .body(body);
         }
 
-        long[] range = parseRange(rangeHeader, fileSize);
         long start = range[0];
         long end = range[1];
         long contentLength = end - start + 1;

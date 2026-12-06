@@ -3,6 +3,7 @@ package com.animeapi.service;
 import com.animeapi.dto.request.EpisodeRequest;
 import com.animeapi.dto.response.EpisodeResponse;
 import com.animeapi.dto.response.PageResponse;
+import com.animeapi.dto.response.SubtitleTrackResponse;
 import com.animeapi.exception.ResourceNotFoundException;
 import com.animeapi.model.Anime;
 import com.animeapi.model.Episode;
@@ -28,6 +29,7 @@ public class EpisodeService {
     private final EpisodeRepository episodeRepository;
     private final AnimeRepository animeRepository;
     private final StorageService storageService;
+    private final SubtitleService subtitleService;
 
     @Transactional(readOnly = true)
     public List<EpisodeResponse> findByAnime(Long animeId) {
@@ -133,6 +135,19 @@ public class EpisodeService {
         episode.setVideoStatus(VideoStatus.READY);
         episodeRepository.save(episode);
         log.info("Video uploaded for episode {}: {}", id, filename);
+
+        // As legendas antigas são do vídeo antigo: apaga antes de extrair
+        // as do novo. O SubtitleService nunca lança exceção (sem ffmpeg,
+        // sem legenda embutida ou falha na extração só logam) — o upload
+        // já foi concluído com sucesso e não pode falhar por causa disso.
+        subtitleService.deleteSubtitlesForEpisode(id);
+        subtitleService.extractSubtitles(episode, filename);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SubtitleTrackResponse> getSubtitles(Long id) {
+        Episode episode = getEpisodeWithAnimeOrThrow(id);
+        return subtitleService.listSubtitles(episode.getId());
     }
 
     @Transactional
@@ -145,6 +160,7 @@ public class EpisodeService {
         if (episode.getThumbnailUrl() != null) {
             storageService.delete(episode.getThumbnailUrl());
         }
+        subtitleService.deleteSubtitlesForEpisode(id);
 
         episodeRepository.delete(episode);
         log.info("Episode deleted: {}", id);
