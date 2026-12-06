@@ -6,6 +6,7 @@ import com.animeapi.dto.response.PageResponse;
 import com.animeapi.exception.ResourceNotFoundException;
 import com.animeapi.model.Anime;
 import com.animeapi.model.Episode;
+import com.animeapi.model.VideoStatus;
 import com.animeapi.repository.AnimeRepository;
 import com.animeapi.repository.EpisodeRepository;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,14 @@ public class EpisodeService {
     public PageResponse<EpisodeResponse> findByAnimePaged(Long animeId, Pageable pageable) {
         Page<EpisodeResponse> page = episodeRepository
                 .findByAnimeId(animeId, pageable)
+                .map(this::toResponse);
+        return PageResponse.of(page);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<EpisodeResponse> findAll(Pageable pageable) {
+        Page<EpisodeResponse> page = episodeRepository
+                .findAll(pageable)
                 .map(this::toResponse);
         return PageResponse.of(page);
     }
@@ -105,6 +114,25 @@ public class EpisodeService {
         episode.setThumbnailUrl(filename);
         episodeRepository.save(episode);
         log.info("Thumbnail uploaded for episode {}: {}", id, filename);
+    }
+
+    @Transactional
+    public void uploadVideo(Long id, MultipartFile file) {
+        Episode episode = getEpisodeWithAnimeOrThrow(id);
+
+        String filename = storageService.store(file, "videos");
+
+        // Só apaga o vídeo antigo depois que o novo foi salvo com sucesso,
+        // e apenas se for diferente do novo (evita apagar o próprio arquivo
+        // que acabou de ser salvo).
+        if (episode.getVideoFilename() != null && !episode.getVideoFilename().equals(filename)) {
+            storageService.delete(episode.getVideoFilename());
+        }
+
+        episode.setVideoFilename(filename);
+        episode.setVideoStatus(VideoStatus.READY);
+        episodeRepository.save(episode);
+        log.info("Video uploaded for episode {}: {}", id, filename);
     }
 
     @Transactional

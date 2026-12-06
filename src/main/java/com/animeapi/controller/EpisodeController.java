@@ -83,6 +83,23 @@ public class EpisodeController {
     }
 
     /**
+     * Upload do vídeo do episódio direto para o backend (multipart).
+     * Funciona com qualquer storage (local ou Cloudinary) — substitui o
+     * fluxo do widget do Cloudinary, que exige variáveis de ambiente do
+     * Cloudinary no frontend e não funciona com armazenamento local.
+     */
+    @PostMapping(value = "/{id}/video", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> uploadVideo(
+            @PathVariable Long animeId,
+            @PathVariable Long id,
+            @RequestParam("file") MultipartFile file
+    ) {
+        episodeService.uploadVideo(id, file);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
      * Gera uma assinatura para upload direto do vídeo ao Cloudinary pelo frontend.
      * O arquivo nunca passa pelo servidor — o Render fica completamente fora do caminho.
      */
